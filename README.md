@@ -6,12 +6,12 @@ Rooms can export an AI-written Markdown summary at any time. The user chooses wh
 
 ## What is included
 
-- Human identities, project rooms, members, AI participants, messages, and jobs persisted in SQLite.
+- Human identities, project rooms, members, AI participants, messages, and jobs persisted in SQLite, PostgreSQL, or MySQL.
 - OpenAI-compatible and Anthropic-compatible provider adapters with independent base URLs, model names, and server-side credentials for every AI participant.
 - Explicit mention routing for a named model or `@all-ai`.
 - Sequential, resumable FIFO model jobs per room with concurrent execution across rooms.
 - Server-Sent Events that refresh the active room without making realtime delivery authoritative.
-- Intelligent context memory: recent verbatim turns, cited extractive digests, FTS5 retrieval, and one bounded model-requested archive search.
+- Intelligent context memory: recent verbatim turns, cited extractive digests, ranked history retrieval, and one bounded model-requested archive search.
 - AI discussion-summary export to Markdown with a selectable room participant.
 - Keyless loopback and private LAN model support, explicitly allowlisted keyless HTTPS tunnels for cloud deployments, and configurable CORS for split-origin development.
 - LAN-ready app binding so other people on the same trusted network can join from their browsers.
@@ -21,10 +21,10 @@ Rooms can export an AI-written Markdown summary at any time. The user chooses wh
 
 - React 19, TypeScript, Vite, and Tailwind CSS 4.
 - Express 5 and TypeScript.
-- Node's built-in `node:sqlite` module with SQLite FTS5.
+- A shared database layer for SQLite (`node:sqlite` with FTS5), PostgreSQL (`pg`), and MySQL (`mysql2`).
 - Native `fetch` provider calls; no provider SDK is required.
 
-Node.js 22.5 or newer is required because the server uses `node:sqlite`.
+Node.js 22.5 or newer is required.
 
 ## Start locally
 
@@ -36,7 +36,27 @@ npm run dev
 
 Open `http://localhost:5173`. The Express API runs on `http://localhost:8787` and stores local data in `data/samisip.sqlite` by default. Both development servers listen on the network, so another person on the same trusted LAN can open `http://<samisip-computer-ip>:5173` and choose their own identity.
 
-To use a cloud model, add its key to `.env`, restart the API, and add the model in the room details panel. The model form stores only the environment-variable name; the key value never reaches the browser or SQLite.
+To use a cloud model, add its key to `.env`, restart the API, and add the model in the room details panel. The model form stores only the environment-variable name; the key value never reaches the browser or database.
+
+## Database backends
+
+SQLite remains the zero-configuration default. To use PostgreSQL or MySQL, create an empty database and set the backend plus its connection URL in `.env` before starting SamIsip. The initial tables, indexes, and seed data are created automatically.
+
+PostgreSQL:
+
+```dotenv
+DATABASE_CLIENT=postgres
+DATABASE_URL=postgresql://samisip:password@127.0.0.1:5432/samisip
+```
+
+MySQL:
+
+```dotenv
+DATABASE_CLIENT=mysql
+DATABASE_URL=mysql://samisip:password@127.0.0.1:3306/samisip
+```
+
+For SQLite, use `DATABASE_CLIENT=sqlite` and optionally change `DATABASE_PATH`. Switching backends selects a different data store; it does not copy an existing SQLite database into PostgreSQL or MySQL. Connection options such as PostgreSQL `sslmode` can be included in `DATABASE_URL` when required by the database host.
 
 ## Test locally without an API key
 
@@ -71,7 +91,7 @@ The built-in defaults are:
 | OpenAI | OpenAI style | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | Anthropic | Anthropic style | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
 
-Compatible services work by replacing the base URL and model. An OpenAI-style endpoint must implement `POST /chat/completions`; an Anthropic-style endpoint must implement `POST /messages`. If a remote service needs a credential, put it in the SamIsip server's environment and enter only that environment-variable name in the model form. Secret values never reach the browser or SQLite.
+Compatible services work by replacing the base URL and model. An OpenAI-style endpoint must implement `POST /chat/completions`; an Anthropic-style endpoint must implement `POST /messages`. If a remote service needs a credential, put it in the SamIsip server's environment and enter only that environment-variable name in the model form. Secret values never reach the browser or database.
 
 ### Local or LAN deployment
 
@@ -125,7 +145,7 @@ Long rooms do not send the entire transcript on every model turn. The context ma
 
 1. recent messages in full;
 2. deterministic extractive digests of older message ranges, with message IDs and authors;
-3. relevant exact messages retrieved from the complete FTS5-indexed transcript.
+3. relevant exact messages retrieved from the complete transcript (FTS5 on SQLite and portable term-ranked search on PostgreSQL/MySQL).
 
 A model may request one additional exact search by replying only with `[[search-history: concise query]]`. SamIsip performs the bounded lookup and asks that model to answer again. Compression never deletes or replaces the canonical messages.
 
@@ -149,7 +169,9 @@ This API CORS layer is separate from local-model compatibility: model calls are 
 | `PORT` | `8787` | Express API and production client port |
 | `SAMISIP_HOST` | `0.0.0.0` | Network interface for the production/API server; the default permits LAN access |
 | `MOCK_PROVIDER_PORT` | `8788` | Built-in local fixture port |
+| `DATABASE_CLIENT` | `sqlite` | Database backend: `sqlite`, `postgres`, or `mysql` |
 | `DATABASE_PATH` | `data/samisip.sqlite` | SQLite database path |
+| `DATABASE_URL` | empty | Required PostgreSQL or MySQL connection URL |
 | `VITE_API_URL` | empty | Optional absolute API origin for the browser |
 | `CORS_ORIGINS` | local Vite origins plus `private-network` | Comma-separated browser-origin rules |
 | `OPENAI_API_KEY` | empty | Example OpenAI credential |

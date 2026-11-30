@@ -9,9 +9,9 @@ test("parseHistorySearch accepts only a standalone bounded directive", () => {
   assert.equal(parseHistorySearch("[[search-history: no]]"), null);
 });
 
-test("context compresses older history while preserving and retrieving the full log", () => {
-  const db = new AppDatabase(":memory:");
-  const decision = db.insertMessage({
+test("context compresses older history while preserving and retrieving the full log", async () => {
+  const db = await AppDatabase.create(":memory:");
+  const decision = await db.insertMessage({
     roomId: "room-studio",
     authorType: "human",
     authorId: "user-sam",
@@ -21,7 +21,7 @@ test("context compresses older history while preserving and retrieving the full 
     aiDepth: 0
   });
   for (let index = 0; index < 28; index += 1) {
-    db.insertMessage({
+    await db.insertMessage({
       roomId: "room-studio",
       authorType: "human",
       authorId: "user-sam",
@@ -31,7 +31,7 @@ test("context compresses older history while preserving and retrieving the full 
       aiDepth: 0
     });
   }
-  const source = db.insertMessage({
+  const source = await db.insertMessage({
     roomId: "room-studio",
     authorType: "human",
     authorId: "user-sam",
@@ -40,20 +40,20 @@ test("context compresses older history while preserving and retrieving the full 
     parentMessageId: null,
     aiDepth: 0
   });
-  const countBefore = db.countMessages("room-studio");
+  const countBefore = await db.countMessages("room-studio");
   const context = new ContextManager(db, {
     recentMessageLimit: 6,
     summaryChunkSize: 10,
     summaryMinMessages: 4,
     historySearchResults: 6
   });
-  const plan = context.build(db.getRoom("room-studio"), source.id, 4_000);
+  const plan = await context.build(await db.getRoom("room-studio"), source.id, 4_000);
 
-  assert.equal(db.countMessages("room-studio"), countBefore);
+  assert.equal(await db.countMessages("room-studio"), countBefore);
   assert.ok(plan.recentMessages.length <= 6);
   assert.ok(plan.summaries.length >= 1);
   assert.ok(plan.retrievedMessages.some((message) => message.id === decision.id));
-  assert.ok(db.getContextStatus("room-studio").summarizedMessageCount >= 4);
-  assert.ok(context.searchFullHistory("room-studio", "orchid cache", new Set()).some((message) => message.id === decision.id));
-  db.close();
+  assert.ok((await db.getContextStatus("room-studio")).summarizedMessageCount >= 4);
+  assert.ok((await context.searchFullHistory("room-studio", "orchid cache", new Set())).some((message) => message.id === decision.id));
+  await db.close();
 });

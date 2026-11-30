@@ -43,34 +43,34 @@ export class ContextManager {
     this.historySearchResults = options.historySearchResults ?? Number(process.env.MAX_HISTORY_SEARCH_RESULTS ?? 12);
   }
 
-  build(room: Room, sourceMessageId: number, maxChars: number): ContextPlan {
-    const source = this.db.getMessage(sourceMessageId);
+  async build(room: Room, sourceMessageId: number, maxChars: number): Promise<ContextPlan> {
+    const source = await this.db.getMessage(sourceMessageId);
     return this.buildPlan(room, `${source.content}\n${room.projectBrief}`, maxChars);
   }
 
-  buildForSummary(room: Room, maxChars: number): ContextPlan {
+  async buildForSummary(room: Room, maxChars: number): Promise<ContextPlan> {
     const query = `${room.projectBrief}\ndecisions requirements constraints risks unresolved questions action items owners next steps`;
     return this.buildPlan(room, query, maxChars);
   }
 
-  private buildPlan(room: Room, query: string, maxChars: number): ContextPlan {
+  private async buildPlan(room: Room, query: string, maxChars: number): Promise<ContextPlan> {
     const recentBudget = Math.max(2_000, Math.floor(maxChars * 0.55));
     const summaryBudget = Math.max(800, Math.floor(maxChars * 0.17));
     const retrievalBudget = Math.max(1_000, Math.floor(maxChars * 0.23));
-    const candidates = this.db.listRecentMessages(room.id, Math.max(this.recentMessageLimit * 3, 80));
+    const candidates = await this.db.listRecentMessages(room.id, Math.max(this.recentMessageLimit * 3, 80));
     const recentMessages = this.takeNewestWithinBudget(candidates, recentBudget, this.recentMessageLimit);
     const oldestRecentMessageId = recentMessages[0]?.id ?? null;
-    if (oldestRecentMessageId !== null) this.ensureSummaries(room, oldestRecentMessageId);
+    if (oldestRecentMessageId !== null) await this.ensureSummaries(room, oldestRecentMessageId);
 
     const retrievedMessages = oldestRecentMessageId === null
       ? []
-      : this.takeMessagesWithinBudget(this.db.searchMessages(room.id, query, this.historySearchResults, oldestRecentMessageId), retrievalBudget);
-    const summaries = this.selectSummaries(this.db.listContextSummaries(room.id), query, summaryBudget);
+      : this.takeMessagesWithinBudget(await this.db.searchMessages(room.id, query, this.historySearchResults, oldestRecentMessageId), retrievalBudget);
+    const summaries = this.selectSummaries(await this.db.listContextSummaries(room.id), query, summaryBudget);
     const includedChars = [...recentMessages, ...retrievedMessages].reduce((total, message) => total + this.messageCost(message), 0)
       + summaries.reduce((total, summary) => total + summary.summary.length, 0);
 
     return {
-      totalMessages: this.db.countMessages(room.id),
+      totalMessages: await this.db.countMessages(room.id),
       recentMessages,
       retrievedMessages,
       summaries,
@@ -79,20 +79,20 @@ export class ContextManager {
     };
   }
 
-  searchFullHistory(roomId: string, query: string, excludeIds: Set<number>): Message[] {
+  async searchFullHistory(roomId: string, query: string, excludeIds: Set<number>): Promise<Message[]> {
     const candidateLimit = Math.min(100, this.historySearchResults + excludeIds.size);
-    return this.db.searchMessages(roomId, query, candidateLimit, Number.MAX_SAFE_INTEGER)
+    return (await this.db.searchMessages(roomId, query, candidateLimit, Number.MAX_SAFE_INTEGER))
       .filter((message) => !excludeIds.has(message.id))
       .slice(0, this.historySearchResults);
   }
 
-  private ensureSummaries(room: Room, oldestRecentMessageId: number): void {
-    let afterId = this.db.getLatestSummaryEndMessageId(room.id);
+  private async ensureSummaries(room: Room, oldestRecentMessageId: number): Promise<void> {
+    let afterId = await this.db.getLatestSummaryEndMessageId(room.id);
     for (let pass = 0; pass < 6; pass += 1) {
-      const messages = this.db.listMessagesForSummary(room.id, afterId, oldestRecentMessageId, this.summaryChunkSize);
+      const messages = await this.db.listMessagesForSummary(room.id, afterId, oldestRecentMessageId, this.summaryChunkSize);
       if (messages.length < this.summaryMinMessages) return;
       const summary = this.summarizeChunk(messages, room.projectBrief);
-      this.db.insertContextSummary(room.id, messages[0]!.id, messages.at(-1)!.id, messages.length, summary);
+      await this.db.insertContextSummary(room.id, messages[0]!.id, messages.at(-1)!.id, messages.length, summary);
       afterId = messages.at(-1)!.id;
       if (messages.length < this.summaryChunkSize) return;
     }

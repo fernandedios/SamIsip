@@ -37,7 +37,7 @@ test("summary export wraps clean model Markdown with provenance", () => {
   assert.equal(summaryFileName(room, "2026-11-26T09:15:00.000Z"), "launch-room-summary-2026-11-26-0915.md");
 });
 
-test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", () => {
+test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", async () => {
   assert.equal(isLoopbackUrl("http://127.0.0.1:11434/v1"), true);
   assert.equal(isLoopbackUrl("http://localhost:1234/v1"), true);
   assert.equal(isLoopbackUrl("https://models.example.com/v1"), false);
@@ -51,8 +51,8 @@ test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", (
   assert.equal(isKeylessModelUrlAllowed("https://first-model.ngrok.app/v1", "https://other-model.ngrok.app"), false);
   assert.equal(isKeylessModelUrlAllowed("http://first-model.ngrok.app/v1", "http://first-model.ngrok.app"), false);
   assert.equal(isKeylessModelUrlAllowed("https://first-model.ngrok.app/v1", "not-a-url"), false);
-  const db = new AppDatabase(":memory:");
-  const local = db.addAgent({
+  const db = await AppDatabase.create(":memory:");
+  const local = await db.addAgent({
     roomId: "room-studio",
     username: "ai-local-test",
     displayName: "Local test",
@@ -64,7 +64,7 @@ test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", (
     createdBy: "user-sam"
   });
   assert.equal(local.configured, true);
-  const lan = db.addAgent({
+  const lan = await db.addAgent({
     roomId: "room-studio",
     username: "ai-lan-test",
     displayName: "LAN test",
@@ -79,7 +79,7 @@ test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", (
   const previousOrigins = process.env.KEYLESS_MODEL_ORIGINS;
   process.env.KEYLESS_MODEL_ORIGINS = "https://first-model.ngrok.app";
   try {
-    const tunnel = db.addAgent({
+    const tunnel = await db.addAgent({
       roomId: "room-studio",
       username: "ai-tunnel-test",
       displayName: "Tunnel test",
@@ -95,7 +95,7 @@ test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", (
     if (previousOrigins === undefined) delete process.env.KEYLESS_MODEL_ORIGINS;
     else process.env.KEYLESS_MODEL_ORIGINS = previousOrigins;
   }
-  assert.throws(() => db.addAgent({
+  await assert.rejects(() => db.addAgent({
     roomId: "room-studio",
     username: "ai-remote-test",
     displayName: "Remote test",
@@ -106,7 +106,7 @@ test("loopback, private LAN, and allowlisted tunnel endpoints can be keyless", (
     systemPrompt: "",
     createdBy: "user-sam"
   }), /key environment variable is required/i);
-  db.close();
+  await db.close();
 });
 
 test("CORS origins support exact, private-network, and deliberate wildcard rules", () => {
